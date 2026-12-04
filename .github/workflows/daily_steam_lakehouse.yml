@@ -1,0 +1,108 @@
+name: Daily Steam VN Lakehouse & GitHub Pages Dashboard
+
+on:
+  push:
+    branches: [main, master]
+    paths:
+      - "data/wishlist.csv"
+      - "src/**"
+      - "sql/**"
+      - "tests/**"
+      - "requirements.txt"
+  schedule:
+    # Runs automatically every morning at 08:00 AM Vietnam Time (01:00 UTC)
+    - cron: "0 1 * * *"
+  workflow_dispatch:
+    inputs:
+      full_catalog:
+        description: "Force full Steam catalog reload (true/false)"
+        required: false
+        default: "false"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  build-lakehouse:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Restore DuckDB Warehouse & Silver Parquet History Cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            data/warehouse/steam_vn.duckdb
+            data/lake/silver
+          key: steam-vn-lakehouse-${{ github.run_id }}
+          restore-keys: |
+            steam-vn-lakehouse-
+
+      - name: Run Lakehouse unit tests
+        run: pytest -v
+
+      - name: Run Steam VN Lakehouse (Parquet + DuckDB + HTML Dashboard + Dual Emails)
+        env:
+          STEAM_API_KEY: ${{ secrets.STEAM_API_KEY }}
+          STEAM_CC: "vn"
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          ENABLE_EMAIL: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && secrets.SMTP_USER != '' && 'true' || 'false' }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST || 'smtp.gmail.com' }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT || '587' }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          EMAIL_RECIPIENT: ${{ secrets.EMAIL_RECIPIENT }}
+        run: |
+          if [ "${{ github.event.inputs.full_catalog }}" = "true" ]; then
+            python -m src.pipeline --full-catalog
+          else
+            python -m src.pipeline
+          fi
+
+      - name: Save updated DuckDB Warehouse & Silver Parquet Cache
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            data/warehouse/steam_vn.duckdb
+            data/lake/silver
+          key: steam-vn-lakehouse-${{ github.run_id }}
+
+      - name: Upload GitHub Pages Dashboard artifact (docs/)
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+
+      - name: Upload daily VNĐ Excel report artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: steam-vn-report-${{ github.run_number }}
+          path: reports/*.xlsx
+          retention-days: 14
+
+  deploy-pages:
+    needs: build-lakehouse
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy Steam VN Dashboard to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

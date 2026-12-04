@@ -1,0 +1,10 @@
+services:
+  steam-vn-lakehouse:
+    build: .
+    env_file:
+      - .env
+    volumes:
+      - ./data:/app/data
+      - ./reports:/app/reports
+      - ./credentials:/app/credentials:ro
+    command: python -m src.pipeline
