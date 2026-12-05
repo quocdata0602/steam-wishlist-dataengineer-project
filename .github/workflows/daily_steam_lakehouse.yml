@@ -10,8 +10,8 @@ on:
       - "tests/**"
       - "requirements.txt"
   schedule:
-    # Runs automatically every morning at 08:00 AM Vietnam Time (01:00 UTC)
-    - cron: "0 1 * * *"
+    # Runs automatically every day at 11:27 AM Vietnam Time (04:27 UTC)
+    - cron: "27 4 * * *"
   workflow_dispatch:
     inputs:
       full_catalog:
